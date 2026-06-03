@@ -1,0 +1,8 @@
+.venv
+__pycache__/
+.env
+Assessment.md
+
+# Generated output data
+output/
+output_*.json

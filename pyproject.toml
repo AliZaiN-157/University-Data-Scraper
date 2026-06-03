@@ -1,0 +1,19 @@
+[project]
+name = "etl-pipeline"
+version = "0.1.0"
+description = "ETL pipeline for extracting university admissions and tuition data using Crawl4AI and Gemini AI"
+requires-python = ">=3.11"
+dependencies = [
+    "crawl4ai>=0.8.6",
+    "pydantic>=2.0",
+    "pydantic[email]",
+    "python-dotenv>=1.0",
+    "google-genai>=2.0",
+    "beautifulsoup4>=4.12",
+    "lxml>=5.0",
+    "logfire[logging,structlog]>=2.0",
+    "structlog>=24.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
