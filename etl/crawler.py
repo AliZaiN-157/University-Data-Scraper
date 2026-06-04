@@ -8,6 +8,7 @@ Only classified pages are passed to the next layer.
 """
 
 import re
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import List, Optional
@@ -23,6 +24,18 @@ from etl.config import Settings
 from etl.prompts import CLASSIFIER_PROMPT
 
 logger = structlog.get_logger(__name__)
+
+
+# Backoff for rate-limited classifier calls
+_CLASSIFIER_BACKOFF_BASE = 2.0
+_CLASSIFIER_BACKOFF_CAP = 30.0
+
+
+def _classifier_backoff_sleep(attempt: int) -> None:
+    """Sleep with exponential backoff for classifier rate limits."""
+    wait = min(_CLASSIFIER_BACKOFF_BASE ** attempt, _CLASSIFIER_BACKOFF_CAP)
+    logger.info("classifier_backoff", attempt=attempt, wait_seconds=wait)
+    time.sleep(wait)
 
 
 @dataclass
@@ -49,25 +62,34 @@ def _classify_url_via_llm(
     title: str,
     snippet: str,
     classifier_client: Optional[object] = None,
+    max_retries: int = 3,
 ) -> str:
     """
-    Classify a URL using a lightweight LLM call.
+    Classify a URL using a lightweight LLM call with retry + exponential backoff.
     Returns "admissions", "tuition", "both", or "irrelevant".
+    Falls back to keyword-based classification on failure.
     """
     if classifier_client is not None:
         prompt = CLASSIFIER_PROMPT.format(url=url, title=title, snippet=snippet)
-        try:
-            settings = Settings()
-            response = classifier_client.models.generate_content(
-                model=settings.gemini_model,
-                contents=prompt,
-            )
-            label = response.text.strip().lower().strip('"').strip("'")
-            if label in ("admissions", "tuition", "both", "irrelevant"):
-                return label
-            logger.debug("classifier_unexpected_label", url=url, label=label)
-        except Exception as e:
-            logger.warning("classifier_llm_failed", url=url, error=str(e))
+        settings = Settings()
+        for attempt in range(max_retries):
+            try:
+                response = classifier_client.models.generate_content(
+                    model=settings.gemini_model,
+                    contents=prompt,
+                )
+                label = response.text.strip().lower().strip('"').strip("'")
+                if label in ("admissions", "tuition", "both", "irrelevant"):
+                    return label
+                logger.debug("classifier_unexpected_label", url=url, label=label)
+                break
+            except Exception as e:
+                msg = str(e).lower()
+                if "429" in msg or "resource_exhausted" in msg or "rate_limit" in msg or "quota exceeded" in msg:
+                    _classifier_backoff_sleep(attempt + 1)
+                else:
+                    logger.warning("classifier_llm_failed", url=url, attempt=attempt, error=str(e))
+                    break
 
     # Fallback: keyword-based classification
     return _classify_via_keywords(url, title, snippet)

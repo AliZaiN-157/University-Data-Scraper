@@ -1,7 +1,9 @@
 .venv
 __pycache__/
 .env
-Assessment.md
+# Ignore all markdown files except README.md
+*.md
+!README.md
 
 # Generated output data
 output/

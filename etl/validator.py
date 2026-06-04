@@ -9,9 +9,8 @@ Writes final validated output as JSON with metadata (sources, confidence).
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import List, Optional
 
-import logfire
 import structlog
 
 from etl.models import (
@@ -179,45 +178,20 @@ def validate_and_build(merged: dict, sources: List[dict], scraped_at: str) -> Un
 
 def write_output(
     data: UniversityData,
-    merged: dict,
     sources: List[dict],
     domain: str,
     output_dir: Path,
-    pages_crawled: int,
-    pages_used: int,
 ) -> Path:
     """
-    Write the final validated output as JSON with metadata.
+    Write the final validated output as JSON matching output_schema.py exactly.
     """
     safe_name = domain.replace("https://", "").replace("http://", "").replace("/", "_").replace(".", "_")
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     filename = f"{safe_name}_{timestamp}.json"
     output_path = output_dir / filename
 
-    # Build confidence map
-    from etl.merger import build_confidence_map
-    confidence = build_confidence_map(merged)
-
-    # Serialize the UniversityData (validated against Pydantic)
-    data_dict = json.loads(data.model_dump_json(exclude_none=False))
-
-    # Build the final output with metadata wrapper
-    # `tuition` and `admissions` use flat named fields from the spec (merged dicts),
-    # not arrays — this preserves the spec's expected output format
-    output = {
-        "university": data_dict.get("overview", {}).get("university_name") if data_dict.get("overview") else None,
-        "domain": domain,
-        "extracted_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "tuition": merged.get("tuition", {}),
-        "admissions": merged.get("admissions", {}),
-        "overview": data_dict.get("overview"),
-        "metadata": {
-            "pages_crawled": pages_crawled,
-            "pages_used": pages_used,
-            "confidence": confidence,
-            "sources": sources,
-        },
-    }
+    # Serialize the UniversityData directly — matches output_schema.py exactly
+    output = json.loads(data.model_dump_json(exclude_none=False))
 
     with open(output_path, "w", encoding="utf-8") as f:
         json.dump(output, f, indent=2, ensure_ascii=False)

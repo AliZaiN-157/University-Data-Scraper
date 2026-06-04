@@ -10,7 +10,6 @@ Flow:
     → [Layer 5] Pydantic Validator + Output Writer
 """
 
-import asyncio
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
@@ -113,12 +112,9 @@ class ETLPipeline:
 
             output_path = write_output(
                 data=university_data,
-                merged=merged,
                 sources=sources,
                 domain=domain,
                 output_dir=self.output_dir,
-                pages_crawled=len(classified_pages),
-                pages_used=len(classified_pages),
             )
             span5.set_attributes({
                 "output_path": str(output_path),

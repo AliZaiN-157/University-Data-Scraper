@@ -7,7 +7,8 @@ Includes retry logic (up to 2 retries) and JSON sanitization.
 
 import json
 import re
-from typing import Dict, List, Optional
+import time
+from typing import List, Optional
 
 import logfire
 import structlog
@@ -23,6 +24,24 @@ from etl.prompts import (
 )
 
 logger = structlog.get_logger(__name__)
+
+
+# Default backoff: wait 2^attempt seconds, cap at 60s
+_BACKOFF_BASE = 2.0
+_BACKOFF_CAP = 60.0
+
+
+def _is_rate_limited(error: Exception) -> bool:
+    """Check if an exception is a 429 rate limit error."""
+    msg = str(error).lower()
+    return "429" in msg or "resource_exhausted" in msg or "rate_limit" in msg or "quota exceeded" in msg
+
+
+def _backoff_sleep(attempt: int, max_cap: float = _BACKOFF_CAP, base: float = _BACKOFF_BASE) -> None:
+    """Sleep with exponential backoff: base^attempt, capped at max_cap seconds."""
+    wait = min(base ** attempt, max_cap)
+    logger.info("rate_limit_backoff", attempt=attempt, wait_seconds=wait)
+    time.sleep(wait)
 
 
 def parse_llm_json(text: str) -> dict:
@@ -59,9 +78,12 @@ def parse_llm_json(text: str) -> dict:
 
 def call_with_retry(client, model: str, prompt: str, max_retries: int = 2) -> dict:
     """
-    Call the Gemini API with retry logic.
+    Call the Gemini API with retry logic and exponential backoff.
 
-    Retries up to max_retries times if the response is empty or unparseable.
+    Retries up to max_retries times if:
+    - response is empty or unparseable
+    - rate limited (429) — waits with exponential backoff
+
     Returns an empty dict if all retries fail.
     """
     for attempt in range(max_retries):
@@ -76,7 +98,10 @@ def call_with_retry(client, model: str, prompt: str, max_retries: int = 2) -> di
 
             logger.warning("llm_retry_empty", attempt=attempt + 1, max_retries=max_retries)
         except Exception as e:
-            logger.warning("llm_retry_error", attempt=attempt + 1, max_retries=max_retries, error=str(e))
+            if _is_rate_limited(e):
+                _backoff_sleep(attempt + 1)
+            else:
+                logger.warning("llm_retry_error", attempt=attempt + 1, max_retries=max_retries, error=str(e))
 
     logger.warning("llm_all_retries_exhausted")
     return {}

@@ -19,7 +19,7 @@ class Settings:
 
     # LLM settings
     gemini_api_key: str = field(default_factory=lambda: os.getenv("GEMINI_API_KEY", ""))
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.1-flash-lite"
 
     # Page discovery keywords (fallback for URL classification)
     admissions_keywords: List[str] = field(default_factory=lambda: [
